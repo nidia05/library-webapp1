@@ -24,6 +24,12 @@ const adminMiddleware = (req, res, next) => {
   next();
 };
 
+// helpers
+const sanitizeCoverUrl = (url) => {
+  if (!url) return "";
+  return String(url).replace(/^http:/, "https:");
+};
+
 // GET /api/books/my
 router.get("/my", authMiddleware, async (req, res, next) => {
   try {
@@ -92,8 +98,14 @@ router.get("/user/:id", authMiddleware, adminMiddleware, async (req, res, next) 
 // POST /api/books
 router.post("/", authMiddleware, async (req, res, next) => {
   try {
+    const title = (req.body.title || "").trim();
+    if (!title) return res.status(400).json({ message: "Title required" });
+
+    const coverCandidate = req.body.thumbnail || req.body.coverUrl || "";
+    const cover = sanitizeCoverUrl(coverCandidate);
+
     const payload = {
-      title: req.body.title,
+      title,
       author: req.body.author || "Unknown",
       genre: req.body.genre || "General",
       status: req.body.status || "planned",
@@ -102,8 +114,13 @@ router.post("/", authMiddleware, async (req, res, next) => {
       rating: req.body.rating ?? null,
       totalPages: req.body.totalPages || 300,
       user: req.user.id,
+
+      // ✅ store both
+      thumbnail: cover,
+      coverUrl: cover,
+      description: req.body.description || "",
     };
-    if (!payload.title) return res.status(400).json({ message: "Title required" });
+
     const book = new Book(payload);
     await book.save();
     res.status(201).json(book);
@@ -118,6 +135,7 @@ router.get("/:id", authMiddleware, async (req, res, next) => {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: "Invalid book id" });
     const book = await Book.findById(req.params.id).lean();
     if (!book) return res.status(404).json({ message: "Book not found" });
+
     if (req.user.role !== "admin" && String(book.user) !== String(req.user.id)) {
       return res.status(403).json({ message: "Access denied" });
     }
@@ -133,13 +151,37 @@ router.put("/:id", authMiddleware, async (req, res, next) => {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: "Invalid book id" });
     const book = await Book.findById(req.params.id);
     if (!book) return res.status(404).json({ message: "Book not found" });
+
     if (req.user.role !== "admin" && String(book.user) !== String(req.user.id)) {
       return res.status(403).json({ message: "Access denied" });
     }
-    const allowed = ["title", "author", "genre", "status", "price", "readingProgress", "rating", "totalPages"];
+
+    const allowed = [
+      "title",
+      "author",
+      "genre",
+      "status",
+      "price",
+      "readingProgress",
+      "rating",
+      "totalPages",
+      "description",
+      "thumbnail",
+      "coverUrl",
+    ];
+
     allowed.forEach((k) => {
       if (req.body[k] !== undefined) book[k] = req.body[k];
     });
+
+    // normalize cover if provided
+    if (req.body.thumbnail !== undefined || req.body.coverUrl !== undefined) {
+      const coverCandidate = req.body.thumbnail || req.body.coverUrl || "";
+      const cover = sanitizeCoverUrl(coverCandidate);
+      book.thumbnail = cover;
+      book.coverUrl = cover;
+    }
+
     await book.save();
     res.json(book);
   } catch (err) {
@@ -153,9 +195,11 @@ router.delete("/:id", authMiddleware, async (req, res, next) => {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: "Invalid book id" });
     const book = await Book.findById(req.params.id);
     if (!book) return res.status(404).json({ message: "Book not found" });
+
     if (req.user.role !== "admin" && String(book.user) !== String(req.user.id)) {
       return res.status(403).json({ message: "Access denied" });
     }
+
     await book.deleteOne();
     res.json({ success: true });
   } catch (err) {

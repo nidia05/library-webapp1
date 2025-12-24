@@ -11,6 +11,7 @@ const BookSchema = new mongoose.Schema(
     rating: { type: Number, min: 0, max: 5, default: null },
     totalPages: { type: Number, min: 1, default: 300 },
     user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    thumbnail: { type: String, trim: true }, // stored cover URL from Google Books
   },
   { timestamps: true }
 );
